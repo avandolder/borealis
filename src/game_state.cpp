@@ -27,7 +27,7 @@ struct Shape final {
 
 struct Player final {
   rl::Vector2 offset;
-  static constexpr const float max_offset = 50;
+  static constexpr const float max_offset = 25;
 };
 
 static auto clamp(const rl::Vector2& v,
@@ -37,15 +37,14 @@ static auto clamp(const rl::Vector2& v,
 }
 
 GameState::GameState(rl::Window& window, TileMap& tmap)
-    : camera_(window.GetSize() / 2.f, rl::Vector2::Zero(), 0.0f, 3.f),
+    : camera_(window.GetSize() / 2.f, rl::Vector2::Zero(), 0.0f, 2.f),
       tmap_(tmap),
       player_(world_.create()) {
-  world_.emplace<Pos>(player_, tmap.size() / 2.f);
-  camera_.target = tmap.size() / 2.f;
+  camera_.target = world_.emplace<Pos>(player_, tmap.size() / 2.f);
 
   world_.emplace<Vel>(player_, rl::Vector2::Zero());
   world_.emplace<Shape>(player_,
-                        Shape{.w = 10, .h = 10, .color = rl::BLACK});
+                        Shape{.w = 10, .h = 10, .color = rl::WHITE});
   world_.emplace<Player>(player_);
 }
 
@@ -59,7 +58,7 @@ void GameState::update(GameData game) {
     sm.pop();
   }
 
-  const auto delta =
+  auto delta =
       rl::Vector2{IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A)    ? -1.f
                   : IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D) ? 1.f
                                                              : 0.f,

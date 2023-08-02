@@ -10,21 +10,20 @@ struct TileMap;
 
 struct TileMapManager final {
  private:
-  using tmx_resource_manager = void;
-  tmx_resource_manager* mgr_;
   std::unordered_map<std::string, TileMap> tmaps_;
   std::unordered_map<std::string, raylib::Texture> textures_;
 
  public:
-  TileMapManager();
-  ~TileMapManager();
+  TileMapManager() = default;
+  ~TileMapManager() = default;
 
   TileMapManager(const TileMapManager&) = delete;
   TileMapManager(TileMapManager&&) = delete;
   void operator=(const TileMapManager&) = delete;
   auto operator=(TileMapManager&&) -> TileMapManager& = delete;
 
-  auto get_map(const char* path) -> TileMap&;
+  auto get_map(const std::string&) -> TileMap&;
+  auto get_texture(const std::string&) -> raylib::Texture&;
 };
 
 #endif /* TILE_MAP_MANAGER_HPP */

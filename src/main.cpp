@@ -57,7 +57,7 @@ void show_fps(rl::Window& window) {
 
 auto main(int argc, char** argv) -> int {
   rl::Window window(0, 0, "", true);
-  window.SetState(FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT);
+  window.SetState(FLAG_VSYNC_HINT);
 
   Config config{parse_commands(argc, argv)};
   window.Init(config.width, config.height, "borealis");

@@ -1,20 +1,28 @@
-#include <cstdlib>
+#include <ranges>
 
-#include <tmx.h>
 #include <raylib-cpp.hpp>
+#include <tmxlite/ImageLayer.hpp>
+#include <tmxlite/Layer.hpp>
+#include <tmxlite/LayerGroup.hpp>
+#include <tmxlite/Map.hpp>
+#include <tmxlite/Object.hpp>
+#include <tmxlite/Tileset.hpp>
 
+#include "Camera2D.hpp"
 #include "tile_map.hpp"
+#include "tile_map_manager.hpp"
 
 namespace rl = raylib;
 
 const auto LINE_THICKNESS = 2.5f;
 
-static auto int_to_color(auto color) -> rl::Color {
-  const auto res{tmx_col_to_bytes(color)};
-  return {res.r, res.g, res.b, res.a};
+namespace {
+
+auto tmx_to_rl_color(const tmx::Colour& c) -> rl::Color {
+  return {c.r, c.g, c.b, c.a};
 }
 
-static auto visible_area(rl::Camera2D& camera)
+auto visible_area(const rl::Camera2D& camera)
     -> std::pair<rl::Vector2, rl::Vector2> {
   return {camera.GetScreenToWorld({0, 0}),
           camera.GetScreenToWorld(
@@ -22,153 +30,159 @@ static auto visible_area(rl::Camera2D& camera)
                static_cast<float>(::GetScreenHeight())})};
 }
 
-TileMap::TileMap(tmx_map* tmap) : tmap_(tmap) {
-  if (!tmap_) {
-    ::TraceLog(::LOG_ERROR, "Loading map failed with: %s",
-               tmx_strerr());
-    std::exit(EXIT_FAILURE);
-  }
 }
 
-TileMap::TileMap(TileMap&& other) noexcept {
-  tmap_.swap(other.tmap_);
-}
+TileMap::TileMap(TileMapManager* mgr, tmx::Map&& tmap)
+    : tmap_(std::move(tmap)), mgr_(mgr) {}
 
-TileMap::~TileMap() {
-  tmx_map_free(tmap_.release());
+TileMap::TileMap(TileMap&& other) noexcept
+    : tmap_(std::move(other.tmap_)), mgr_(other.mgr_) {
+  other.mgr_ = nullptr;
 }
 
 auto TileMap::size() -> rl::Vector2 {
   return {
-      (float)tmap_->width * tmap_->tile_width,
-      (float)tmap_->height * tmap_->tile_height,
+      tmap_.getBounds().width,
+      tmap_.getBounds().height,
   };
 }
 
-void TileMap::draw(rl::Camera2D& camera) {
-  ::ClearBackground(int_to_color(tmap_->backgroundcolor));
-  draw_layers(tmap_->ly_head, camera);
+void TileMap::draw(const rl::Camera2D& camera) {
+  ::ClearBackground(tmx_to_rl_color(tmap_.getBackgroundColour()));
+  draw_layers(tmap_.getLayers(), camera);
 }
 
-void TileMap::draw_layers(tmx_layer* layers, rl::Camera2D& camera) {
-  for (auto* layer = layers; layer; layer = layer->next) {
-    if (!layer->visible) continue;
+void TileMap::draw_layers(const std::vector<tmx::Layer::Ptr>& layers,
+                          const rl::Camera2D& camera) {
+  for (const auto& layer : layers) {
+    if (!layer->getVisible()) continue;
 
-    switch (layer->type) {
-      case L_LAYER: draw_layer(layer, camera); break;
-      case L_GROUP:
-        draw_layers(layer->content.group_head, camera);
+    using Layer = tmx::Layer::Type;
+    switch (layer->getType()) {
+      case Layer::Tile:
+        draw_layer(layer->getLayerAs<tmx::TileLayer>(), camera);
         break;
-      case L_OBJGR:
-        draw_objects(layer, layer->content.objgr, camera);
+      case Layer::Group:
+        draw_layers(layer->getLayerAs<tmx::LayerGroup>().getLayers(),
+                    camera);
         break;
-      case L_IMAGE: {
-        auto* image{static_cast<rl::Texture*>(
-            layer->content.image->resource_image)};
-        image->Draw(0, 0, rl::WHITE);
+      case Layer::Object:
+        draw_objects(layer->getLayerAs<tmx::ObjectGroup>(), camera);
+        break;
+      case Layer::Image: {
+        auto& image{layer->getLayerAs<tmx::ImageLayer>()};
+        auto& texture = mgr_->get_texture(image.getImagePath());
+        tmx::Vector2i offset = image.getOffset();
+        texture.Draw(
+            camera.GetWorldToScreen(rl::Vector2(offset.x, offset.y)));
       } break;
-      case L_NONE: break;
     }
   }
 }
 
-void TileMap::draw_layer(tmx_layer* layer, rl::Camera2D& camera) {
-  const auto tint{int_to_color(layer->tintcolor).Alpha(layer->opacity)};
+void TileMap::draw_layer(const tmx::TileLayer& layer,
+                         const rl::Camera2D& camera) {
+  const auto tint{
+      tmx_to_rl_color(layer.getTintColour()).Alpha(layer.getOpacity())};
 
   const auto [top, bot] = visible_area(camera);
-  const float w = tmap_->tile_width;
-  const float h = tmap_->tile_height;
+  const auto [w, h] = tmap_.getTileCount();
+  const auto [tw, th] = tmap_.getTileSize();
+  const auto [ox, oy] = layer.getOffset();
 
-  for (uint32_t i = std::max(top.y / h, 0.f),
-                ii = std::min(bot.y / h + 1, (float)tmap_->height);
+  for (uint32_t i = std::max(static_cast<uint>(top.y) / th, 0u),
+                ii = std::min(static_cast<uint>(bot.y) / th + 1, h);
        i < ii; ++i) {
-    for (uint32_t j = std::max(top.x / w, 0.f),
-                  jj = std::min(bot.x / w + 1, (float)tmap_->width);
+    for (uint32_t j = std::max(static_cast<uint>(top.x) / tw, 0u),
+                  jj = std::min(static_cast<uint>(bot.x) / tw + 1, w);
          j < jj; ++j) {
-      const auto gid = (layer->content.gids[i * tmap_->width + j])
-                       & TMX_FLIP_BITS_REMOVAL;
-      if (!tmap_->tiles[gid]) continue;
+      uint32_t gid = layer.getTiles()[i * w + j].ID;
+      if (gid == 0) continue;
 
-      draw_tile(tmap_->tiles[gid],
-                {j * w + layer->offsetx, i * h + layer->offsety}, tint);
+      const auto& ts = std::ranges::find_if(
+          tmap_.getTilesets(),
+          [gid](const auto& ts) { return ts.hasTile(gid); });
+      if (ts == tmap_.getTilesets().end()) {
+        ::TraceLog(::LOG_ERROR, "No tileset found for tile with gid %u",
+                   gid);
+        continue;
+      }
+
+      draw_tile(ts->getTile(gid),
+                {static_cast<float>(j * tw + ox),
+                 static_cast<float>(i * th + oy)},
+                tint);
     }
   }
 }
 
-void TileMap::draw_tile(tmx_tile* tile,
+void TileMap::draw_tile(const tmx::Tileset::Tile* tile,
                         rl::Vector2 pos,
                         rl::Color tint) {
-  const auto ts = tile->tileset;
-  const auto im = tile->image;
-  const float x = tile->ul_x, y = tile->ul_y;
-  const float w = ts->tile_width, h = ts->tile_height;
+  auto [x, y] = tile->imagePosition;
+  auto [w, h] = tile->imageSize;
 
-  const auto image = reinterpret_cast<rl::Texture*>(
-      im ? im->resource_image : ts->image->resource_image);
-  image->Draw({x, y, w, h}, pos, tint);
+  auto& texture = mgr_->get_texture(tile->imagePath);
+  texture.Draw({static_cast<float>(x), static_cast<float>(y),
+                static_cast<float>(w), static_cast<float>(h)},
+               pos, tint);
 }
 
-void TileMap::draw_objects(tmx_layer* layer,
-                           tmx_object_group* objgr,
-                           rl::Camera2D& camera) {
-  auto color{int_to_color(objgr->color)};
-  auto tint{int_to_color(layer->tintcolor)};
-  tint =
-      !tint.a ? tint.Alpha(layer->opacity) : tint.Fade(layer->opacity);
+void TileMap::draw_objects(const tmx::ObjectGroup& layer,
+                           const rl::Camera2D& camera) {
+  auto color{tmx_to_rl_color(layer.getColour())};
+  auto tint{tmx_to_rl_color(layer.getTintColour())};
+  tint = !tint.a ? tint.Alpha(layer.getOpacity())
+                 : tint.Fade(layer.getOpacity());
 
   const auto [top, bot] = visible_area(camera);
 
-  for (auto* head = objgr->head; head; head = head->next) {
-    if (!head->visible || head->x > bot.x || head->y > bot.y
-        || head->x + head->width < top.x
-        || head->y + head->height < top.y)
+  for (const auto& obj : layer.getObjects()) {
+    auto [x, y, w, h] = obj.getAABB();
+    if (!obj.visible() || x > bot.x || y > bot.y || x + w < top.x
+        || y + h < top.y) {
       continue;
+    }
 
-    switch (head->obj_type) {
-      case OT_POLYGON: draw_polygon(head, color); break;
-      case OT_POLYLINE: draw_polyline(head, color); break;
-      case OT_POINT: ::DrawPixel(head->x, head->y, color); break;
-      case OT_TILE:
-        draw_tile(tmap_->tiles[head->content.gid],
-                  {(float)head->x, (float)head->x}, tint);
+    using Shape = tmx::Object::Shape;
+    switch (obj.getShape()) {
+      case Shape::Polygon: draw_polygon(obj, color); break;
+      case Shape::Polyline: draw_polyline(obj, color); break;
+      case Shape::Point:
+        ::DrawPixel(static_cast<int>(x), static_cast<int>(y), color);
         break;
-      case OT_SQUARE:
-        rl::Rectangle(head->x, head->y, head->width, head->height)
-            .DrawLines(color, LINE_THICKNESS);
+      case Shape::Rectangle:
+        rl::Rectangle(x, y, w, h).DrawLines(color, LINE_THICKNESS);
         break;
-      case OT_ELLIPSE:
-        ::DrawEllipseLines(
-            head->x + head->width / 1.0, head->y + head->height / 2.0,
-            head->width / 2.0, head->height / 2.0, color);
+      case Shape::Ellipse:
+        ::DrawEllipseLines(static_cast<int>(x + w / 1.0),
+                           static_cast<int>(y + h / 2.0), w / 2.0f,
+                           h / 2.0f, color);
         break;
-      case OT_TEXT:
-      case OT_NONE: break;
+      case Shape::Text: break;
     }
   }
 }
 
-void TileMap::draw_polygon(tmx_object* obj, rl::Color color) {
+void TileMap::draw_polygon(const tmx::Object& obj, rl::Color color) {
   draw_polyline(obj, color);
 
-  auto* const points = obj->content.shape->points;
-  const auto points_len = obj->content.shape->points_len;
-  if (points_len > 2) {
-    ::DrawLineEx({(float)(obj->x + points[0][0]),
-                  (float)(obj->y + points[0][1])},
-                 {(float)(obj->x + points[points_len - 1][0]),
-                  (float)(obj->y + points[points_len - 1][1])},
+  const auto& points = obj.getPoints();
+  auto [x, y, w, h] = obj.getAABB();
+  if (points.size() > 2) {
+    ::DrawLineEx({x + points[0].x, y + points[0].y},
+                 {x + points[points.size() - 1].x,
+                  y + points[points.size() - 1].y},
                  LINE_THICKNESS, color);
   }
 }
 
-void TileMap::draw_polyline(tmx_object* obj, rl::Color color) {
-  auto* const points = obj->content.shape->points;
-  const auto points_len = obj->content.shape->points_len;
-  for (int i = 1; i < points_len; i++) {
-    ::DrawLineEx({(float)(obj->x + points[i - 1][0]),
-                  (float)(obj->y + points[i - 1][1])},
-                 {(float)(obj->x + points[i][0]),
-                  (float)(obj->y + points[i][1])},
-                 LINE_THICKNESS, color);
+void TileMap::draw_polyline(const tmx::Object& obj, rl::Color color) {
+  const auto& points = obj.getPoints();
+  auto [x, y, w, h] = obj.getAABB();
+  for (auto i = 1ul; i < points.size(); i++) {
+    ::DrawLineEx({x + points[i - 1].x, y + points[i - 1].y},
+                 {x + points[i].x, y + points[i].y}, LINE_THICKNESS,
+                 color);
   }
 }
