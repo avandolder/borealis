@@ -11,6 +11,16 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(FetchContent)
 
+find_package(absl 20240116.2 QUIET)
+if(NOT absl_FOUND)
+  set(ABSL_PROPAGATE_CXX_STD OFF)
+  FetchContent_Declare(
+    absl
+    GIT_REPOSITORY "https://github.com/abseil/abseil-cpp"
+    GIT_TAG 20240116.2)
+  FetchContent_MakeAvailable(absl)
+endif()
+
 find_package(raylib 5.0.0 QUIET)
 if(NOT raylib_FOUND)
   FetchContent_Declare(
@@ -29,13 +39,13 @@ if(NOT raylib_cpp_FOUND)
   FetchContent_MakeAvailable(raylib_cpp)
 endif()
 
-find_package(EnTT 3.11.1 QUIET)
-if(NOT EnTT_FOUND)
+find_package(flecs 3.2.11 QUIET)
+if(NOT flecs_FOUND)
   FetchContent_Declare(
-    EnTT
-    GIT_REPOSITORY "https://github.com/skypjack/entt"
-    GIT_TAG v3.11.1)
-  FetchContent_MakeAvailable(EnTT)
+    flecs
+    GIT_REPOSITORY "https://github.com/SanderMertens/flecs"
+    GIT_TAG v3.2.11)
+  FetchContent_MakeAvailable(flecs)
 endif()
 
 find_package(tmxlite 1.4.4 QUIET)
@@ -48,37 +58,11 @@ if(NOT tmxlite_FOUND)
   add_subdirectory(${tmxlite_SOURCE_DIR}/tmxlite ${tmxlite_BINARY_DIR}/tmxlite)
 endif()
 
-find_package(TCLAP 1.4 QUIET)
-if(NOT TCLAP_FOUND)
-  FetchContent_Declare(
-    TCLAP
-    GIT_REPOSITORY "git://git.code.sf.net/p/tclap/code"
-    GIT_TAG 3feeb7b2499b37d9cb80890cadaf7c905a9a50c6)
-  set(BUILD_UNITTESTS OFF)
-  set(BUILD_EXAMPLES OFF)
-  set(BUILD_DOC OFF)
-  set(CMAKE_POLICY_DEFAULT_CMP0077
-      NEW
-      CACHE INTERNAL "")
-  FetchContent_MakeAvailable(TCLAP)
-endif()
-
-find_package(box2d 2.4.1 QUIET)
-if(NOT box2d_FOUND)
-  FetchContent_Declare(
-    box2d
-    GIT_REPOSITORY "https://github.com/erincatto/box2d"
-    GIT_TAG 9dc24a6fd4f32442c4bcf80791de47a0a7d25afb)
-  set(BOX2D_BUILD_UNIT_TESTS OFF)
-  set(BOX2D_BUILD_TESTBED OFF)
-  FetchContent_MakeAvailable(box2d)
-endif()
-
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.hpp)
 add_executable(${PROJECT_NAME} ${SOURCES})
 
 target_link_libraries(${PROJECT_NAME} PRIVATE raylib raylib_cpp tmxlite
-                                              EnTT::EnTT TCLAP box2d)
+                                              flecs::flecs_static absl::flags absl::flags_parse)
 
 target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra -pedantic)
 

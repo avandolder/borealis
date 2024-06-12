@@ -1,7 +1,7 @@
 #ifndef GAME_STATE_HPP
 #define GAME_STATE_HPP
 
-#include <entt/entt.hpp>
+#include <flecs.h>
 #include <raylib-cpp.hpp>
 
 #include "game_data.hpp"
@@ -10,10 +10,10 @@
 
 struct GameState final : public State<GameData> {
  private:
-  entt::registry world_;
+  flecs::world world_;
   raylib::Camera2D camera_;
   TileMap& tmap_;
-  entt::entity player_;
+  flecs::entity player_;
 
  public:
   GameState(raylib::Window&, TileMap&);

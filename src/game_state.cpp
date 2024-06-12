@@ -1,6 +1,6 @@
 #include <algorithm>
 
-#include <entt/entt.hpp>
+#include <flecs.h>
 #include <raylib-cpp.hpp>
 
 #include "game_data.hpp"
@@ -10,13 +10,17 @@
 namespace rl = raylib;
 
 struct Pos final : rl::Vector2 {
+  Pos() = default;
+
   explicit Pos(rl::Vector2 v) : rl::Vector2(v) {}
-  Pos(float x, float y) : rl::Vector2(x, y) {}
+  explicit Pos(float x, float y) : rl::Vector2(x, y) {}
 };
 
 struct Vel final : rl::Vector2 {
+  Vel() = default;
+
   explicit Vel(rl::Vector2 v) : rl::Vector2(v) {}
-  Vel(float x, float y) : rl::Vector2(x, y) {}
+  explicit Vel(float x, float y) : rl::Vector2(x, y) {}
 };
 
 struct Shape final {
@@ -39,13 +43,13 @@ static auto clamp(const rl::Vector2& v,
 GameState::GameState(rl::Window& window, TileMap& tmap)
     : camera_(window.GetSize() / 2.f, rl::Vector2::Zero(), 0.0f, 2.f),
       tmap_(tmap),
-      player_(world_.create()) {
-  camera_.target = world_.emplace<Pos>(player_, tmap.size() / 2.f);
+      player_(world_.entity("Player")) {
+  player_.set<Pos>(Pos{tmap.size() / 2.f})
+      .set<Vel>(Vel{rl::Vector2::Zero()})
+      .set<Shape>({.w = 10, .h = 10, .color = rl::WHITE})
+      .add<Player>();
 
-  world_.emplace<Vel>(player_, rl::Vector2::Zero());
-  world_.emplace<Shape>(player_,
-                        Shape{.w = 10, .h = 10, .color = rl::WHITE});
-  world_.emplace<Player>(player_);
+  camera_.target = *player_.get<Pos>();
 }
 
 void GameState::update(GameData game) {
@@ -66,14 +70,17 @@ void GameState::update(GameData game) {
                   : IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S) ? 1.f
                                                             : 0.f}
           .Normalize();
-  auto& vel = world_.get<Vel>(player_);
-  vel = Vel(delta * 200 * dt);
+  auto vel = *player_.get<Vel>();
+  vel = Vel{delta * 200 * dt};
 
   const auto tmap_size = tmap_.size();
-  auto& pos = world_.get<Pos>(player_);
-  pos = Pos(clamp(rl::Vector2::Zero(), pos + vel, tmap_size));
+  auto pos = *player_.get<Pos>();
+  pos = Pos{clamp(rl::Vector2::Zero(), pos + vel, tmap_size)};
 
-  auto& [offset] = world_.get<Player>(player_);
+  player_.set<Vel>(vel);
+  player_.set<Pos>(pos);
+
+  auto offset = player_.get<Player>()->offset;
   if (delta == rl::Vector2::Zero()) {
     // When not moving, tween the camera towards the player.
     auto progress = offset.Length() / Player::max_offset;
@@ -87,6 +94,7 @@ void GameState::update(GameData game) {
       offset = old_offset;
     }
   }
+  player_.set<Player>({offset});
 
   camera_.target =
       clamp(pos + offset, rl::Vector2{camera_.offset} / camera_.zoom,
@@ -98,11 +106,10 @@ void GameState::draw() {
 
   tmap_.draw(camera_);
 
-  world_.view<Pos, Shape>().each(
-      [](const auto& pos, const auto& shape) {
-        DrawRectangle(pos.x - shape.w / 2, pos.y - shape.h / 2, shape.w,
-                      shape.h, shape.color);
-      });
+  world_.each([](Pos& pos, Shape& shape) {
+    DrawRectangle(pos.x - shape.w / 2, pos.y - shape.h / 2, shape.w,
+                  shape.h, shape.color);
+  });
 
 #ifdef DEBUG
   DrawCircleLines(camera_.target.x, camera_.target.y,
