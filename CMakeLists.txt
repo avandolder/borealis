@@ -8,6 +8,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS ON)
 
 include(FetchContent)
 
@@ -39,12 +40,12 @@ if(NOT raylib_cpp_FOUND)
   FetchContent_MakeAvailable(raylib_cpp)
 endif()
 
-find_package(flecs 3.2.11 QUIET)
+find_package(flecs 4.0.0 QUIET)
 if(NOT flecs_FOUND)
   FetchContent_Declare(
     flecs
     GIT_REPOSITORY "https://github.com/SanderMertens/flecs"
-    GIT_TAG v3.2.11)
+    GIT_TAG v4.0.0)
   FetchContent_MakeAvailable(flecs)
 endif()
 
