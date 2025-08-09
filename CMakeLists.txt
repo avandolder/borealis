@@ -59,11 +59,26 @@ if(NOT tmxlite_FOUND)
   add_subdirectory(${tmxlite_SOURCE_DIR}/tmxlite ${tmxlite_BINARY_DIR}/tmxlite)
 endif()
 
+find_package(sol2 4.0.0 QUIET)
+if(NOT sol2_FOUND)
+  set(SOL2_LUA_VERSION "LuaJIT")
+  set(SOL2_BUILD_LUA FALSE)
+  set(SOL2_ENABLE_INSTALL FALSE)
+  FetchContent_Declare(
+    sol2
+    GIT_REPOSITORY "https://github.com/ThePhD/sol2"
+    GIT_TAG v4.0.0-alpha
+  )
+  FetchContent_MakeAvailable(sol2)
+endif()
+
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.hpp)
 add_executable(${PROJECT_NAME} ${SOURCES})
 
-target_link_libraries(${PROJECT_NAME} PRIVATE raylib raylib_cpp tmxlite
-                                              flecs::flecs_static absl::flags absl::flags_parse)
+target_link_libraries(${PROJECT_NAME} PRIVATE
+  raylib raylib_cpp tmxlite
+  flecs::flecs_static absl::flags absl::flags_parse
+  sol2::sol2)
 
 target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra -pedantic)
 

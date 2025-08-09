@@ -5,6 +5,7 @@
 #include <absl/flags/flag.h>
 #include <absl/flags/parse.h>
 #include <raylib-cpp.hpp>
+#include <sol/sol.hpp>
 
 #include "game_data.hpp"
 #include "game_state.hpp"
